@@ -65,6 +65,8 @@ public class Smoke {
     CategorySmoke.run();
     DampingSmoke.run();
     PairingSmoke.run();
+    JointSmoke.run();
+    ResidualSmoke.run();
     System.out.println("Substep smoke passed");
   }
 }

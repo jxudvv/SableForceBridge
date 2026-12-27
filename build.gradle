@@ -4,8 +4,13 @@ plugins {
 }
 
 group = 'dev.sableforcebridge'
-version = '0.1.0'
+version = '0.2.0'
 java.toolchain.languageVersion = JavaLanguageVersion.of(21)
+
+tasks.named('jar', Jar) {
+    preserveFileTimestamps = false
+    reproducibleFileOrder = true
+}
 
 // A local Mojang-mapped NeoForge classpath also permits packaging without NeoForm downloads.
 if (providers.gradleProperty('localClasspath').isPresent()) {

@@ -2,5 +2,11 @@
   "force.sable_force_bridge.unclassified": "Unclassified",
   "force.sable_force_bridge.unclassified.description": "Point impulses from unidentified sources",
   "force.sable_force_bridge.mechanical": "Mechanical",
-  "force.sable_force_bridge.mechanical.description": "Forces from springs, wheels, tracks and linkages"
+  "force.sable_force_bridge.mechanical.description": "Forces from springs, wheels, tracks and linkages",
+  "force.sable_force_bridge.constraint": "Constraint Reactions",
+  "force.sable_force_bridge.constraint.description": "Estimated linear reactions at fixed and rotary joint anchors",
+  "force.sable_force_bridge.residual": "Residual Force",
+  "force.sable_force_bridge.residual.description": "Net force left after subtracting gravity and recorded forces from the rate of momentum change, shown at the center of mass",
+  "sable_force_bridge.configuration.trackConstraintReactions": "Track constraint reactions",
+  "sable_force_bridge.configuration.trackResidualForce": "Track residual force"
 }

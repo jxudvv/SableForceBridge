@@ -2,7 +2,7 @@ package dev.sableforcebridge;
 
 /** Class names avoid loading optional addon classes on either side. */
 public enum Category {
-    PROPULSION, MECHANICAL, UNCLASSIFIED, DRAG;
+    PROPULSION, MECHANICAL, UNCLASSIFIED, DRAG, CONSTRAINT, RESIDUAL;
 
     public static Category forActor(String name) {
         return switch (name) {

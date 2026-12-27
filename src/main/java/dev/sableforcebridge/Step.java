@@ -21,7 +21,7 @@ import static dev.sableforcebridge.Matcher.Sample;
 public final class Step implements AutoCloseable {
     private static final ThreadLocal<Step> CURRENT = new ThreadLocal<>();
     private static final boolean DIAGNOSTIC = Boolean.getBoolean("sfb.diagnostic");
-    private static final boolean TRACE = DIAGNOSTIC || Boolean.getBoolean("sfb.trace");
+    static final boolean TRACE = DIAGNOSTIC || Boolean.getBoolean("sfb.trace");
     private static final Logger LOG = LoggerFactory.getLogger(SableForceBridge.ID);
 
     static void logSettings() {
@@ -30,10 +30,14 @@ public final class Step implements AutoCloseable {
 
     private final Step previous = CURRENT.get();
     private final SubLevelPhysicsSystem system;
+    private final boolean constraints;
+    private final Vector3dc gravity;
+    private final Map<ServerSubLevel, Residual> initial;
     private final Map<ServerSubLevel, List<Pairing>> pending = new IdentityHashMap<>();
     private final Map<ServerSubLevel, Integer> nativeCounts = new IdentityHashMap<>();
     private final Map<MassData, ServerSubLevel> tracked = new IdentityHashMap<>();
     private final Map<ForceTotal, Batch> batches = new IdentityHashMap<>();
+    private final Map<ServerSubLevel, List<Sample>> reactions = new IdentityHashMap<>();
     private record Deferred(Pairing origin, Sample point) {}
     private record Batch(ServerSubLevel owner, List<Deferred> points) {}
     private boolean collecting;
@@ -111,8 +115,25 @@ public final class Step implements AutoCloseable {
     }
 
     public Step(SubLevelPhysicsSystem system) {
+        this(system, true, null);
+    }
+
+    public Step(SubLevelPhysicsSystem system, boolean constraints, Vector3dc gravity) {
         this.system = system;
+        this.constraints = constraints;
+        this.gravity = gravity;
+        initial = gravity == null ? null : new IdentityHashMap<>();
         CURRENT.set(this);
+    }
+
+    public static void beforeForces() {
+        Step step = CURRENT.get();
+        if (step == null || step.initial == null) return;
+        for (var body : step.tracked.values()) {
+            if (body.isRemoved() || !body.isTrackingIndividualQueuedForces()) continue;
+            var start = Residual.snapshot(step.system, body);
+            if (start != null) step.initial.put(body, start);
+        }
     }
 
     public static void begin(ServerSubLevel body) {
@@ -169,6 +190,22 @@ public final class Step implements AutoCloseable {
         if (TRACE) LOG.info("L2 body={} submitted={}", body, batch.points.size());
     }
 
+    static Step trackingStep() {
+        Step step = CURRENT.get();
+        return step != null && step.constraints && step.collecting && !step.tracked.isEmpty() ? step : null;
+    }
+
+    boolean tracks(ServerSubLevel body) {
+        return body != null && tracked.get(body.getMassTracker()) == body && body.isTrackingIndividualQueuedForces();
+    }
+
+    void reaction(ServerSubLevel body, Vector3dc point, Vector3dc impulse, String type) {
+        var sample = new Sample(new Vector3d(point), new Vector3d(impulse), Category.CONSTRAINT);
+        if (!sample.visible()) return;
+        reactions.computeIfAbsent(body, ignored -> new ArrayList<>()).add(sample);
+        if (TRACE) LOG.info("joint={} body={} anchor={} estimatedImpulse={}", type, body, point, impulse);
+    }
+
     public static void finish(double drag, double dt) {
         Step step = CURRENT.get();
         if (step == null) throw new IllegalStateException("Missing Sable physics context");
@@ -176,31 +213,38 @@ public final class Step implements AutoCloseable {
         double dragDt = drag * dt;
         for (var body : step.tracked.values()) {
             if (body.isRemoved() || !body.isTrackingIndividualQueuedForces()) continue;
-            var damping = drag > 0 && dt > 0 && Double.isFinite(dragDt) ? step.linearDamping(body, dragDt) : null;
+            var start = step.initial == null ? null : step.initial.get(body);
+            boolean damp = drag > 0 && dt > 0 && Double.isFinite(dragDt);
+            Vector3d after = null;
+            var mass = body.getMassTracker();
+            if ((damp || start != null) && mass != null && !mass.isInvalid() && Double.isFinite(mass.getMass())) {
+                after = step.system.getPhysicsHandle(body).getLinearVelocity(new Vector3d());
+            }
+            var damping = damp && after != null ? step.linearDamping(body, dragDt, after) : null;
             var parts = step.pending.remove(body);
-            if (parts != null || damping != null || step.nativeCounts.containsKey(body)) {
-                step.publish(body, parts, damping);
+            if (parts != null || damping != null || start != null || step.nativeCounts.containsKey(body) || step.reactions.containsKey(body)) {
+                step.publish(body, parts, damping, start, after, dt);
             }
         }
-        step.pending.forEach((body, parts) -> step.publish(body, parts, null));
+        step.pending.forEach((body, parts) -> step.publish(body, parts, null, null, null, dt));
         step.clear();
     }
 
-    private Sample linearDamping(ServerSubLevel body, double dragDt) {
+    private Sample linearDamping(ServerSubLevel body, double dragDt, Vector3d after) {
         var mass = body.getMassTracker();
-        if (mass == null || mass.isInvalid() || !Double.isFinite(mass.getMass())) return null;
         var center = mass.getCenterOfMass();
         if (center == null || !center.isFinite()) return null;
         // Rapier writes vAfter = vBefore / (1 + k*dt). Inverting that single update gives
         // J = -m*k*dt*vAfter. CCD may split a step, so this is an equivalent estimate.
-        var impulse = system.getPhysicsHandle(body).getLinearVelocity(new Vector3d());
+        var impulse = new Vector3d(after);
         impulse.mul(-mass.getMass() * dragDt);
         if (!impulse.isFinite() || impulse.lengthSquared() <= 1e-6) return null;
         body.logicalPose().transformNormalInverse(impulse);
         return impulse.isFinite() ? new Sample(new Vector3d(center), impulse, Category.DRAG) : null;
     }
 
-    private void publish(ServerSubLevel body, List<Pairing> parts, Sample damping) {
+    private void publish(ServerSubLevel body, List<Pairing> parts, Sample damping,
+                         Residual start, Vector3d after, double dt) {
         if (body.isRemoved() || !body.isTrackingIndividualQueuedForces()) return;
         var report = new Pairing.Report();
         if (parts != null) {
@@ -211,6 +255,17 @@ public final class Step implements AutoCloseable {
                     body, nativeCounts.getOrDefault(body, 0), report.captured + report.filtered, report.filtered,
                     report.captured - report.missing.size(), report.identity, report.missing.size(), report.ambiguous,
                     report.comparisons, damping == null ? 0 : damping.impulse().length(), DIAGNOSTIC);
+        }
+        // Joint reactions are solver output, independent of any identical input impulse.
+        var joints = reactions.remove(body);
+        if (joints != null) report.missing.addAll(joints);
+        if (start != null && after != null) {
+            var residual = start.estimate(body, after, gravity, dt, report.missing, damping);
+            if (residual != null) {
+                report.missing.add(residual);
+                if (TRACE) LOG.info("residual body={} impulse={} magnitudeN={}", body,
+                        residual.impulse(), residual.impulse().length() / dt);
+            }
         }
         if (!DIAGNOSTIC && (damping != null || !report.missing.isEmpty())) {
             // Keep this group outside the physical queue, even on the next substep.
@@ -237,6 +292,8 @@ public final class Step implements AutoCloseable {
         source = fallback;
         tracked.clear();
         batches.clear();
+        reactions.clear();
+        if (initial != null) initial.clear();
         pending.clear();
     }
 

@@ -2,5 +2,11 @@
   "force.sable_force_bridge.unclassified": "未分类",
   "force.sable_force_bridge.unclassified.description": "来自未知来源的点冲量",
   "force.sable_force_bridge.mechanical": "机械作用力",
-  "force.sable_force_bridge.mechanical.description": "弹簧、车轮、履带和连杆机构产生的作用力"
+  "force.sable_force_bridge.mechanical.description": "弹簧、车轮、履带和连杆机构产生的作用力",
+  "force.sable_force_bridge.constraint": "约束反力",
+  "force.sable_force_bridge.constraint.description": "固定关节和旋转关节在连接点的线性反力估算值",
+  "force.sable_force_bridge.residual": "剩余合力",
+  "force.sable_force_bridge.residual.description": "根据动量变化扣除重力和已记录受力后的合力，显示在质心",
+  "sable_force_bridge.configuration.trackConstraintReactions": "追踪约束反力",
+  "sable_force_bridge.configuration.trackResidualForce": "追踪剩余合力"
 }

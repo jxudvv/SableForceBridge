@@ -6,7 +6,9 @@ import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.resources.ResourceKey;
 import net.neoforged.bus.api.IEventBus;
+import net.neoforged.fml.ModContainer;
 import net.neoforged.fml.common.Mod;
+import net.neoforged.fml.config.ModConfig;
 import net.neoforged.neoforge.registries.DeferredRegister;
 
 import java.util.function.Supplier;
@@ -17,6 +19,8 @@ public final class SableForceBridge {
     private static final DeferredRegister<ForceGroup> GROUPS = DeferredRegister.create(ForceGroups.REGISTRY_KEY, ID);
     private static final Supplier<ForceGroup> UNCLASSIFIED = register("unclassified", 0x25DACC);
     private static final Supplier<ForceGroup> MECHANICAL = register("mechanical", 0xFF9435);
+    private static final Supplier<ForceGroup> CONSTRAINT = register("constraint", 0x78C943);
+    private static final Supplier<ForceGroup> RESIDUAL = register("residual", 0xFFD43B);
     private static final ResourceKey<ForceGroup> PROPULSION = ResourceKey.create(
             ForceGroups.REGISTRY_KEY, ResourceLocation.fromNamespaceAndPath("sable", "propulsion"));
     private static final ResourceKey<ForceGroup> DRAG = ResourceKey.create(
@@ -33,11 +37,14 @@ public final class SableForceBridge {
             case PROPULSION -> ForceGroups.REGISTRY.getOrThrow(PROPULSION);
             case DRAG -> ForceGroups.REGISTRY.getOrThrow(DRAG);
             case MECHANICAL -> MECHANICAL.get();
+            case CONSTRAINT -> CONSTRAINT.get();
+            case RESIDUAL -> RESIDUAL.get();
             case UNCLASSIFIED -> UNCLASSIFIED.get();
         };
     }
 
-    public SableForceBridge(IEventBus bus) {
+    public SableForceBridge(IEventBus bus, ModContainer container) {
+        container.registerConfig(ModConfig.Type.SERVER, BridgeConfig.SPEC, "sable_force_bridge-server.toml");
         GROUPS.register(bus);
         Step.logSettings();
     }

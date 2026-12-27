@@ -7,7 +7,8 @@ import dev.ryanhcode.sable.companion.math.Pose3d;
 import it.unimi.dsi.fastutil.objects.*;
 import org.joml.Matrix3d;
 import org.joml.Vector3d;
-public class ServerSubLevel implements DisplayForces {
+public class ServerSubLevel implements DisplayForces, dev.ryanhcode.sable.api.physics.PhysicsPipelineBody {
+    public int getRuntimeId() { return 1; }
     public double kilograms = 1;
     public final Vector3d center = new Vector3d();
     public final Vector3d velocity = new Vector3d();
