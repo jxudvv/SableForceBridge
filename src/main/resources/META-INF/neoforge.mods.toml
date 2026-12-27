@@ -1,0 +1,31 @@
+modLoader="javafml"
+loaderVersion="[4,)"
+license="MIT"
+
+[[mods]]
+modId="sable_force_bridge"
+version="0.1.0"
+displayName="Sable Force Bridge"
+description="""Shows missing forces in Sable force displays."""
+
+[[mixins]]
+config="sable_force_bridge.mixins.json"
+
+[[dependencies.sable_force_bridge]]
+modId="neoforge"
+type="required"
+versionRange="[21.1.234,)"
+side="BOTH"
+
+[[dependencies.sable_force_bridge]]
+modId="minecraft"
+type="required"
+versionRange="[1.21.1]"
+side="BOTH"
+
+[[dependencies.sable_force_bridge]]
+modId="sable"
+type="required"
+versionRange="[2.0.2,3.0.0)"
+ordering="AFTER"
+side="BOTH"

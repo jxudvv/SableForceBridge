@@ -1,0 +1,14 @@
+.gradle/
+.deps/
+build/
+run/
+run-server/
+.idea/
+.vscode/
+*.iml
+out/
+Sable-Force-Bridge.md
+compatibility-jars.csv
+AGENTS.md
+Test_result.md
+logs/

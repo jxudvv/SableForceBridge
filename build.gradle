@@ -1,0 +1,86 @@
+plugins {
+    id 'java'
+    id 'net.neoforged.moddev' version '2.0.151' apply false
+}
+
+group = 'dev.sableforcebridge'
+version = '0.1.0'
+java.toolchain.languageVersion = JavaLanguageVersion.of(21)
+
+// A local Mojang-mapped NeoForge classpath also permits packaging without NeoForm downloads.
+if (providers.gradleProperty('localClasspath').isPresent()) {
+    def jars = file(property('localClasspath')).text.trim().split(File.pathSeparator)
+    dependencies {
+        compileOnly files(jars)
+        testImplementation files(jars)
+    }
+} else {
+    apply plugin: 'net.neoforged.moddev'
+    dependencies {
+        // MatcherTest uses JOML directly, outside the Minecraft runtime.
+        testImplementation 'org.joml:joml:1.10.5'
+    }
+    neoForge {
+        version = '21.1.234'
+        runs {
+            client { client() }
+            server {
+                server()
+                gameDirectory = file('run-server')
+                programArgument '--nogui'
+            }
+        }
+        mods {
+            sable_force_bridge { sourceSet sourceSets.main }
+        }
+    }
+}
+
+repositories {
+    maven {
+        url = 'https://api.modrinth.com/maven'
+        content { includeGroup 'maven.modrinth' }
+    }
+}
+
+configurations { sableJar }
+def companionJar = tasks.register('extractCompanion', Sync) {
+    from({ zipTree(configurations.sableJar.singleFile) })
+    include 'META-INF/jarjar/sable-companion-common-*.jar'
+    into layout.buildDirectory.dir('companion')
+}
+dependencies {
+    if (project.hasProperty('sableFile')) {
+        sableJar files(project.property('sableFile'))
+    } else {
+        sableJar 'maven.modrinth:sable:6PfAtJN1'
+    }
+    implementation files(configurations.sableJar)
+    compileOnly files(fileTree(layout.buildDirectory.dir('companion')) { include '**/*.jar' }).builtBy(companionJar)
+}
+tasks.withType(JavaCompile).configureEach {
+    options.encoding = 'UTF-8'
+    options.compilerArgs.add('-proc:none')
+}
+tasks.register('bridgeTest', JavaExec) {
+    dependsOn testClasses
+    classpath = sourceSets.test.runtimeClasspath
+    mainClass = 'dev.sableforcebridge.MatcherTest'
+}
+// Isolate the two stand-ins from the production JAR and game runs.
+def smokeClasses = tasks.register('compileSmoke', JavaCompile) {
+    source = fileTree('src/smoke/java') { include '**/*.java' }
+    classpath = sourceSets.main.output + configurations.compileClasspath
+    destinationDirectory = layout.buildDirectory.dir('smoke')
+}
+for (boolean diagnostic : [false, true]) {
+    def dryRun = diagnostic
+    def smoke = tasks.register(dryRun ? 'diagnosticSmoke' : 'bridgeSmoke', JavaExec) {
+        classpath = files(smokeClasses) + sourceSets.main.output + configurations.compileClasspath
+        mainClass = 'Smoke'
+        enableAssertions = true
+        systemProperty 'sfb.diagnostic', dryRun
+    }
+    check.dependsOn smoke
+}
+check.dependsOn bridgeTest

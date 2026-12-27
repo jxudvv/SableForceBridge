@@ -1,0 +1,6 @@
+{
+  "force.sable_force_bridge.unclassified": "Unclassified",
+  "force.sable_force_bridge.unclassified.description": "Point impulses from unidentified sources",
+  "force.sable_force_bridge.mechanical": "Mechanical",
+  "force.sable_force_bridge.mechanical.description": "Forces from springs, wheels, tracks and linkages"
+}
