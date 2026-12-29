@@ -4,7 +4,7 @@ plugins {
 }
 
 group = 'dev.sableforcebridge'
-version = '0.2.0'
+version = '0.3.0'
 java.toolchain.languageVersion = JavaLanguageVersion.of(21)
 
 tasks.named('jar', Jar) {
@@ -89,3 +89,15 @@ for (boolean diagnostic : [false, true]) {
     check.dependsOn smoke
 }
 check.dependsOn bridgeTest
+
+// The reduced local classpath lacks Minecraft's bootstrap resources.
+if (!providers.gradleProperty('localClasspath').isPresent()) {
+    def fluidBlocks = tasks.register('fluidBlockSmoke', JavaExec) {
+        def resources = "moddev/artifacts/neoforge-${neoForge.version}-client-extra-aka-minecraft-resources.jar"
+        classpath = files(smokeClasses) + sourceSets.main.output + configurations.compileClasspath +
+                files(layout.buildDirectory.file(resources))
+        mainClass = 'dev.sableforcebridge.FluidBlockSmoke'
+        enableAssertions = true
+    }
+    check.dependsOn fluidBlocks
+}

@@ -48,7 +48,7 @@ public final class JointTracker {
         } else {
             return;
         }
-        if (Step.TRACE) LOG.info("jointAdded={} handle={} a={} b={}", joints.get(handle).type,
+        if (Step.trace) LOG.info("jointAdded={} handle={} a={} b={}", joints.get(handle).type,
                 System.identityHashCode(handle), a, b);
     }
 
@@ -91,7 +91,7 @@ public final class JointTracker {
             boolean showB = step != null && step.tracks(joint.b);
             if (!showA && !showB && !prune) continue;
             if (!handle.isValid()) {
-                if (Step.TRACE) LOG.info("jointInvalid={} handle={} a={} b={}", joint.type,
+                if (Step.trace) LOG.info("jointInvalid={} handle={} a={} b={}", joint.type,
                         System.identityHashCode(handle), joint.a, joint.b);
                 it.remove();
                 continue;
@@ -99,14 +99,14 @@ public final class JointTracker {
             if (!showA && !showB) continue;
             handle.getJointImpulses(linear.zero(), angular.zero());
             // Snapshot before transforming the shared scratch vector, including zero readings.
-            if (Step.TRACE) LOG.info("jointRead={} handle={} a={} b={} showA={} showB={} rawLinear={} rawAngular={} iterations={}",
+            if (Step.trace) LOG.info("jointRead={} handle={} a={} b={} showA={} showB={} rawLinear={} rawAngular={} iterations={}",
                     joint.type, System.identityHashCode(handle), joint.a, joint.b, showA, showB,
                     linear.toString(), angular.toString(), iterations);
             // Only the last internal solver interval is written back. Extrapolate
             // steady load to Sable's full step. Never apply this impulse to a body.
             joint.frame.transform(linear).mul(iterations);
             if (!linear.isFinite() || linear.lengthSquared() <= 1e-6) {
-                if (Step.TRACE) LOG.info("jointFiltered={} handle={} magnitude={}", joint.type,
+                if (Step.trace) LOG.info("jointFiltered={} handle={} magnitude={}", joint.type,
                         System.identityHashCode(handle), linear.length());
                 continue;
             }

@@ -3,6 +3,8 @@ package dev.sableforcebridge;
 import dev.ryanhcode.sable.api.physics.force.ForceTotal;
 import dev.ryanhcode.sable.api.physics.force.QueuedForceGroup;
 import dev.ryanhcode.sable.api.physics.mass.MassData;
+import dev.ryanhcode.sable.api.sublevel.ServerSubLevelContainer;
+import dev.ryanhcode.sable.companion.math.BoundingBox3i;
 import dev.ryanhcode.sable.sublevel.ServerSubLevel;
 import dev.ryanhcode.sable.sublevel.system.SubLevelPhysicsSystem;
 import org.joml.Vector3d;
@@ -15,23 +17,30 @@ import java.util.EnumMap;
 import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.function.BooleanSupplier;
 
 import static dev.sableforcebridge.Matcher.Sample;
 
 public final class Step implements AutoCloseable {
     private static final ThreadLocal<Step> CURRENT = new ThreadLocal<>();
     private static final boolean DIAGNOSTIC = Boolean.getBoolean("sfb.diagnostic");
-    static final boolean TRACE = DIAGNOSTIC || Boolean.getBoolean("sfb.trace");
+    private static final boolean JVM_TRACE = DIAGNOSTIC || Boolean.getBoolean("sfb.trace");
+    static volatile boolean trace = JVM_TRACE;
     private static final Logger LOG = LoggerFactory.getLogger(SableForceBridge.ID);
 
-    static void logSettings() {
-        LOG.info("Sable Force Bridge trace={} diagnostic={}", TRACE, DIAGNOSTIC);
+    static void configureTrace(boolean configured) {
+        trace = JVM_TRACE || configured;
+        LOG.info("Sable Force Bridge trace={} diagnostic={}", trace, DIAGNOSTIC);
     }
 
     private final Step previous = CURRENT.get();
     private final SubLevelPhysicsSystem system;
     private final boolean constraints;
     private final Vector3dc gravity;
+    // Unlike the pairing queues, these samples live until the entire tick scope closes.
+    private record FluidSnapshot(FluidForces forces, double mass, BooleanSupplier valid) {}
+    private final Map<ServerSubLevel, FluidSnapshot> fluid = new IdentityHashMap<>(1);
+    private int substep;
     private final Map<ServerSubLevel, Residual> initial;
     private final Map<ServerSubLevel, List<Pairing>> pending = new IdentityHashMap<>();
     private final Map<ServerSubLevel, Integer> nativeCounts = new IdentityHashMap<>();
@@ -108,7 +117,7 @@ public final class Step implements AutoCloseable {
         Step step = CURRENT.get();
         if (step == null || !step.collecting || body.isRemoved() || !body.isTrackingIndividualQueuedForces()) return;
         if (step.nativeGroup == group) {
-            if (TRACE) step.nativeCounts.merge(body, 1, Integer::sum);
+            if (trace) step.nativeCounts.merge(body, 1, Integer::sum);
             return;
         }
         step.source.part(body).recorded(group);
@@ -126,6 +135,25 @@ public final class Step implements AutoCloseable {
         CURRENT.set(this);
     }
 
+    public void sampleFluid(ServerSubLevelContainer container, boolean lift, boolean drag,
+                            int volumeLimit, FluidStats stats) {
+        if (!lift && !drag) return;
+        var pipeline = system.getPipeline();
+        if (!pipeline.getClass().getName().equals("dev.ryanhcode.sable.physics.impl.rapier.RapierPhysicsPipeline")) return;
+        for (var body : container.getAllSubLevels()) {
+            if (body.isRemoved() || !body.isTrackingIndividualQueuedForces()) continue;
+            var forces = FluidTracker.sample(pipeline, body, lift, drag, volumeLimit, stats);
+            if (forces == null) continue;
+            var bounds = new BoundingBox3i(body.getPlot().getBoundingBox());
+            var level = body.getLevel();
+            fluid(body, forces, () -> body.getLevel() == level && bounds.equals(body.getPlot().getBoundingBox()));
+        }
+    }
+
+    void fluid(ServerSubLevel body, FluidForces forces, BooleanSupplier valid) {
+        fluid.put(body, new FluidSnapshot(forces, body.getMassTracker().getMass(), valid));
+    }
+
     public static void beforeForces() {
         Step step = CURRENT.get();
         if (step == null || step.initial == null) return;
@@ -140,6 +168,7 @@ public final class Step implements AutoCloseable {
         Step step = CURRENT.get();
         if (step == null) return;
         step.collecting = true;
+        if (!body.isTrackingIndividualQueuedForces() || body.isRemoved()) step.fluid.remove(body);
         if (body.isTrackingIndividualQueuedForces() && body.getMassTracker() != null) {
             step.tracked.put(body.getMassTracker(), body);
         }
@@ -187,7 +216,7 @@ public final class Step implements AutoCloseable {
         if (batch == null || step.system != system || !step.collecting || body != batch.owner
                 || body.isRemoved() || !body.isTrackingIndividualQueuedForces()) return;
         for (Deferred point : batch.points) point.origin.add(point.point);
-        if (TRACE) LOG.info("L2 body={} submitted={}", body, batch.points.size());
+        if (trace) LOG.info("L2 body={} submitted={}", body, batch.points.size());
     }
 
     static Step trackingStep() {
@@ -203,13 +232,14 @@ public final class Step implements AutoCloseable {
         var sample = new Sample(new Vector3d(point), new Vector3d(impulse), Category.CONSTRAINT);
         if (!sample.visible()) return;
         reactions.computeIfAbsent(body, ignored -> new ArrayList<>()).add(sample);
-        if (TRACE) LOG.info("joint={} body={} anchor={} estimatedImpulse={}", type, body, point, impulse);
+        if (trace) LOG.info("joint={} body={} anchor={} estimatedImpulse={}", type, body, point, impulse);
     }
 
     public static void finish(double drag, double dt) {
         Step step = CURRENT.get();
         if (step == null) throw new IllegalStateException("Missing Sable physics context");
         step.collecting = false;
+        step.substep++;
         double dragDt = drag * dt;
         for (var body : step.tracked.values()) {
             if (body.isRemoved() || !body.isTrackingIndividualQueuedForces()) continue;
@@ -222,7 +252,8 @@ public final class Step implements AutoCloseable {
             }
             var damping = damp && after != null ? step.linearDamping(body, dragDt, after) : null;
             var parts = step.pending.remove(body);
-            if (parts != null || damping != null || start != null || step.nativeCounts.containsKey(body) || step.reactions.containsKey(body)) {
+            if (parts != null || damping != null || start != null || step.fluid.containsKey(body)
+                    || step.nativeCounts.containsKey(body) || step.reactions.containsKey(body)) {
                 step.publish(body, parts, damping, start, after, dt);
             }
         }
@@ -243,6 +274,40 @@ public final class Step implements AutoCloseable {
         return impulse.isFinite() ? new Sample(new Vector3d(center), impulse, Category.DRAG) : null;
     }
 
+    private static boolean recordedFluid(ServerSubLevel body, Category category) {
+        var groups = body.getQueuedForceGroups();
+        if (groups == null || groups.isEmpty()) return false;
+        // Only our exact registry key can cover this estimate. Add-on buoyancy is independent.
+        var group = groups.get(SableForceBridge.group(category));
+        return group != null && !group.getRecordedPointForces().isEmpty();
+    }
+
+    private void appendFluid(ServerSubLevel body, List<Sample> samples, double dt) {
+        var snapshot = fluid.get(body);
+        if (snapshot == null || !(dt > 0) || !Double.isFinite(dt)) return;
+        var forces = snapshot.forces;
+        var mass = body.getMassTracker();
+        if (mass == null || mass.isInvalid() || mass.getMass() != snapshot.mass || !snapshot.valid.getAsBoolean()
+                || mass.getCenterOfMass() == null
+                || forces.center().distanceSquared(mass.getCenterOfMass()) != 0) {
+            fluid.remove(body);
+            return;
+        }
+        if (trace) LOG.info("fluid body={} substep={} dt={} forces={}", body, substep, dt, forces);
+        if (forces.lift() > 0 && !recordedFluid(body, Category.FLUID_BUOYANCY)) {
+            var impulse = new Vector3d(0, forces.lift() * dt, 0);
+            body.logicalPose().transformNormalInverse(impulse);
+            var lift = new Sample(new Vector3d(forces.buoyancyPoint()), impulse, Category.FLUID_BUOYANCY);
+            if (lift.visible()) samples.add(lift);
+        }
+        if (forces.drag().lengthSquared() > 0 && !recordedFluid(body, Category.FLUID_DRAG)) {
+            var impulse = new Vector3d(forces.drag()).mul(dt);
+            body.logicalPose().transformNormalInverse(impulse);
+            var drag = new Sample(new Vector3d(forces.center()), impulse, Category.FLUID_DRAG);
+            if (drag.visible()) samples.add(drag);
+        }
+    }
+
     private void publish(ServerSubLevel body, List<Pairing> parts, Sample damping,
                          Residual start, Vector3d after, double dt) {
         if (body.isRemoved() || !body.isTrackingIndividualQueuedForces()) return;
@@ -250,7 +315,7 @@ public final class Step implements AutoCloseable {
         if (parts != null) {
             for (var pairing : parts) pairing.collect(body, report);
         }
-        if (TRACE) {
+        if (trace) {
             LOG.info("body={} native={} captured={} filtered={} matched={} identity={} missing={} ambiguous={} comparisons={} dampingImpulse={} diagnostic={}",
                     body, nativeCounts.getOrDefault(body, 0), report.captured + report.filtered, report.filtered,
                     report.captured - report.missing.size(), report.identity, report.missing.size(), report.ambiguous,
@@ -259,11 +324,12 @@ public final class Step implements AutoCloseable {
         // Joint reactions are solver output, independent of any identical input impulse.
         var joints = reactions.remove(body);
         if (joints != null) report.missing.addAll(joints);
+        appendFluid(body, report.missing, dt);
         if (start != null && after != null) {
             var residual = start.estimate(body, after, gravity, dt, report.missing, damping);
             if (residual != null) {
                 report.missing.add(residual);
-                if (TRACE) LOG.info("residual body={} impulse={} magnitudeN={}", body,
+                if (trace) LOG.info("residual body={} impulse={} magnitudeN={}", body,
                         residual.impulse(), residual.impulse().length() / dt);
             }
         }
@@ -300,6 +366,7 @@ public final class Step implements AutoCloseable {
     @Override
     public void close() {
         clear();
+        fluid.clear();
         if (previous == null) CURRENT.remove();
         else CURRENT.set(previous);
     }

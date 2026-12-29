@@ -3,6 +3,6 @@
   "minVersion": "0.8.7",
   "package": "dev.sableforcebridge.mixin",
   "compatibilityLevel": "JAVA_21",
-  "mixins": ["PhysicsSystemMixin", "RigidBodyMixin", "ServerSubLevelMixin", "ForceTotalMixin", "QueuedForceGroupMixin", "JointPipelineMixin"],
+  "mixins": ["ServerLevelPlotMixin", "SableCommonEventsMixin", "PhysicsSystemMixin", "RigidBodyMixin", "ServerSubLevelMixin", "ForceTotalMixin", "QueuedForceGroupMixin", "JointPipelineMixin"],
   "injectors": { "defaultRequire": 1 }
 }

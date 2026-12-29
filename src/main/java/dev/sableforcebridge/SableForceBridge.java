@@ -21,6 +21,8 @@ public final class SableForceBridge {
     private static final Supplier<ForceGroup> MECHANICAL = register("mechanical", 0xFF9435);
     private static final Supplier<ForceGroup> CONSTRAINT = register("constraint", 0x78C943);
     private static final Supplier<ForceGroup> RESIDUAL = register("residual", 0xFFD43B);
+    private static final Supplier<ForceGroup> FLUID_BUOYANCY = register("water_buoyancy", 0x559AFF);
+    private static final Supplier<ForceGroup> FLUID_DRAG = register("water_drag", 0xBD82FF);
     private static final ResourceKey<ForceGroup> PROPULSION = ResourceKey.create(
             ForceGroups.REGISTRY_KEY, ResourceLocation.fromNamespaceAndPath("sable", "propulsion"));
     private static final ResourceKey<ForceGroup> DRAG = ResourceKey.create(
@@ -39,13 +41,15 @@ public final class SableForceBridge {
             case MECHANICAL -> MECHANICAL.get();
             case CONSTRAINT -> CONSTRAINT.get();
             case RESIDUAL -> RESIDUAL.get();
+            case FLUID_BUOYANCY -> FLUID_BUOYANCY.get();
+            case FLUID_DRAG -> FLUID_DRAG.get();
             case UNCLASSIFIED -> UNCLASSIFIED.get();
         };
     }
 
     public SableForceBridge(IEventBus bus, ModContainer container) {
+        bus.addListener(BridgeConfig::onConfig);
         container.registerConfig(ModConfig.Type.SERVER, BridgeConfig.SPEC, "sable_force_bridge-server.toml");
         GROUPS.register(bus);
-        Step.logSettings();
     }
 }

@@ -35,11 +35,18 @@ record Residual(double mass, Vector3d before, Quaterniond orientation) {
                 for (var point : group.getRecordedPointForces()) known.add(point.force());
             }
         }
-        for (var sample : extras) known.add(sample.impulse());
+        // Fluid and damping already use the post-solve axes. Keep those separate.
+        var postSolve = new Vector3d();
+        for (var sample : extras) {
+            switch (sample.category()) {
+                case FLUID_BUOYANCY, FLUID_DRAG -> postSolve.add(sample.impulse());
+                default -> known.add(sample.impulse());
+            }
+        }
         orientation.transform(known);
         var impulse = new Vector3d(after).sub(before).fma(-dt, gravity).mul(mass).sub(known);
-        // The pose has advanced by publication time. Damping already uses these new axes.
         body.logicalPose().transformNormalInverse(impulse);
+        impulse.sub(postSolve);
         if (damping != null) impulse.sub(damping.impulse());
         var result = new Sample(new Vector3d(center), impulse, Category.RESIDUAL);
         return result.visible() ? result : null;

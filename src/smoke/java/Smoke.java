@@ -67,6 +67,7 @@ public class Smoke {
     PairingSmoke.run();
     JointSmoke.run();
     ResidualSmoke.run();
+    dev.sableforcebridge.FluidSmoke.run();
     System.out.println("Substep smoke passed");
   }
 }

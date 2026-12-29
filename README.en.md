@@ -10,35 +10,50 @@ Does your rocket’s thrust line pass through its center of mass? Which sections
 
 ## How to use
 
-Open the contraption diagram in **Create Aeronautics**, or switch to the force view in **Schematician’s Goggles** or **Create: Cyber Goggles**. Use the group filters to select the forces you want to see.
+Open the contraption diagram in **Create Aeronautics**, or switch to the force view in **Schematician’s Goggles** or **Create: Cyber Goggles**. Use the group filters to select the forces you want to see. The display updates at the tool’s refresh rate, so brief forces may only flash on screen.
 
 | Force group | What the arrows show |
 | --- | --- |
-| Propulsion | Thrust from Cosmonautics rocket engines, gimballed engines, and RCS thrusters, plus marine engines from High Seas |
+| Propulsion | Sable’s existing Propulsion group now includes thrust from Cosmonautics rocket engines, gimballed engines, and RCS thrusters, plus marine engines from High Seas |
 | Drag | An **estimate** of global linear damping at the vehicle’s center of mass, alongside the existing aerodynamic drag arrows |
 | Mechanical · Orange | Forces from springs, wheel suspension, tracks, standard pneumatic cylinders, universal joints, and similar components |
 | Unclassified · Cyan | Other forces the mod detects but cannot yet trace to a specific source |
-| Constraint Reactions · Green | Estimated linear reactions at the anchors of fixed joints (such as Docking Connectors) and rotary joints (such as Swivel Bearings), including the reaction when the Physics Staff locks a body in Creative mode (experimental) |
-| Residual Force · Yellow | Net force estimated from velocity change, minus gravity and recorded forces. The arrow starts at the center of mass (experimental). |
+| Constraint Reactions · Green | **Estimated** linear reactions at the anchors of fixed joints (such as Docking Connectors) and rotary joints (such as Swivel Bearings), plus the force that holds a body in place when you lock it with the Physics Staff in Creative mode |
+| Fluid Buoyancy · Blue | **Tracking may affect performance.** **Estimated** buoyancy in water and lava. The arrow starts at the center of buoyancy (experimental). |
+| Fluid Drag · Purple | **Tracking may affect performance.** The mod **estimates** net drag from the movement and rotation of submerged blocks. The arrow starts at the center of mass and omits torque (experimental). |
+| Residual Force · Yellow | The net force inferred from velocity changes after subtracting gravity and recorded forces. The arrow starts at the center of mass. |
+
+Rapid rotation, impacts, and off-center loads can cause large errors in estimated constraint reactions. The residual may include ground support, collisions, friction, untracked forces, and errors in other force estimates. The display omits purely rotational effects such as angular damping and joint torques.
 
 ## Tracking settings
 
-Edit `sable_force_bridge-server.toml` in your single-player instance or on the multiplayer server. The defaults enable constraint reactions and disable residual force.
+Edit `sable_force_bridge-server.toml` in your single-player instance or on the multiplayer server. By default, the mod tracks constraint reactions and residual force. Fluid buoyancy and fluid drag are off by default. Hiding a group in the diagram or goggles does not stop tracking.
 
-```toml
-trackConstraintReactions = true
-trackResidualForce = false
-```
+Forces you stop tracking may contribute to the residual. The residual calculation only subtracts tracked forces that meet the display threshold.
 
-With both enabled, the calculation subtracts recorded joint reactions. Disabling reaction tracking leaves their contribution in the residual. Hiding a group in the diagram or goggles only changes its visibility.
+**Fluid tracking can increase server tick time, especially on large vehicles.** With the default limits, fluid tracking covers bodies whose local bounding boxes occupy at most **32,768 cells**. Each body gets up to twice that limit in liquid cell checks per game tick, or **65,536 checks** by default. The mod skips the entire fluid estimate if either limit is exceeded, hull chunk data is unavailable, or a required world chunk is unloaded.
 
-## Display limits
+## Known issues
 
-The refresh rate depends on the display tool. Brief forces may appear for only an instant.
+- **Constraint reactions can be missing on vehicles supported by wheels or tracks.** When such a vehicle suspends another body from a Docking Connector, the estimated reaction at the suspended end can be close to zero.
+- **Create Deep Seas floaters can affect buoyancy estimates.** Vehicles with floaters may show an additional residual force.
+- **Sleeping bodies may show an incorrect residual force.** Sable can put a slow-moving body to sleep before its forces balance, affecting some force estimates.
 
-Joint reactions may be missing on vehicles supported by wheels or tracks. Rapid rotation, impacts, and off-center loads may cause large errors in estimated reactions. Sleeping bodies may retain the last reading.
+## Reporting bugs
 
-The residual may include ground support, collisions, friction, buoyancy, and errors in other force estimates. Forces can cancel out. The arrow cannot identify their individual sources or application points. Purely rotational effects such as angular damping and joint torques are outside the scope of this display.
+Please include the following in your report.
+
+- Versions of Minecraft, NeoForge, Sable, Sable Force Bridge, and any relevant add-ons.
+- Whether you were playing in single-player or on a dedicated server.
+- A description of the issue, steps to reproduce it, what you expected, and what happened.
+- Screenshots or a video, and a vehicle schematic if available.
+- The log from a session in which you reproduced the issue with debug logging enabled. If the game crashed, include the crash report as well.
+
+Check logs for personal information before sharing them. For multiplayer issues, enable debugging on the server and include the server log.
+
+For incorrect force values, double counting, or missing forces, enable **Log detailed force tracking** under **Debug**. For fluid force issues, also enable **Log fluid cache invalidations** and **Log fluid scan statistics**.
+
+**Debug logging can affect performance and produce large log files. Turn it off after reproducing the issue.**
 
 ## Compatibility and installation
 
